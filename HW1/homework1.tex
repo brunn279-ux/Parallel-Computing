@@ -1,0 +1,384 @@
+\documentclass{report}
+\usepackage{setspace}
+\usepackage{graphicx} % Required for inserting images
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{amsmath} 
+\usepackage[toc,page]{appendix}
+\usepackage{adjustbox}
+\usepackage{listings}
+\usepackage{pgfplots}
+\usepackage{makecell}
+\usepackage{csvsimple}
+\usepackage{physics}
+\usepackage{cleveref}
+\usepackage{graphicx}   % for \resizebox
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage[dvipsnames]{xcolor}
+\usetikzlibrary{arrows.meta,calc,positioning,decorations.pathreplacing}
+
+\definecolor{deepblue}{rgb}{0,0,0.5}
+\definecolor{deepred}{rgb}{0.6,0,0}
+\definecolor{deepgreen}{rgb}{0,0.5,0}
+\definecolor{foamC}{rgb}{0,1,1}
+\definecolor{pinkc}{RGB}{240,150,150}
+\definecolor{purplec}{RGB}{160,80,240}
+\definecolor{redc}{RGB}{235,80,80}
+\definecolor{greenc}{RGB}{110,170,40}
+\definecolor{bluec}{RGB}{50,110,255}
+\definecolor{tealc}{RGB}{70,160,160}
+\lstset{frame=tb,
+        numbers=left,
+        basicstyle=\footnotesize\ttfamily,
+        keywordstyle=\color{deepblue}\bfseries\ttfamily,
+        stringstyle=\color{deepred}\ttfamily,
+        commentstyle=\color{deepgreen},%\itshape\ttfamily,
+        morecomment=[l][\color{magenta}]{\#},
+        showstringspaces=false,
+        breaklines=true,
+        emphstyle=\bfseries\ttfamily}
+
+\newcommand{\lab}[2]{%
+  \ifnum#1=0 i\else i+#1\fi,\;%
+  \ifnum#2=0 j\else j+#2\fi}
+
+\graphicspath{{Problem2/}}
+
+\usepackage[		% use biblatex for bibliography
+backend=biber,      % use biber or bibtex backend
+style=authoryear,   % choose style
+natbib=true,		% allow natbib commands
+hyperref=true,	    % activate hyperref support
+alldates=year,      % only show year (not month)
+]{biblatex}
+
+\tikzset{
+  circ/.style={circle,draw,line width=0.8pt,minimum size=0.55cm,inner sep=0pt},
+  lbl/.style={font=\tiny,black,inner sep=1pt},
+  arr/.style={-{Stealth[length=2.2mm]},line width=0.9pt}
+}
+
+\addbibresource{homework1wu.bib}
+
+\title{CSCI5451 Homework 1 Write-up}
+\author{Abbie Brunner}
+
+\onehalfspacing
+
+\begin{document}
+
+\maketitle
+
+\tableofcontents
+
+\chapter{Task Loads}
+
+\section{Solving Provided Example}
+
+We are given the following example do stretch our DTW legs
+
+\begin{equation}
+   A =
+   \begin{bmatrix}
+      1, 3, 7
+   \end{bmatrix},
+   \qquad
+   \begin{bmatrix}
+      1, 2, 5, 7
+   \end{bmatrix},
+   \qquad
+   \begin{bmatrix}
+      0 & 1 & 4 & 6 \\
+      2 & 1 & 2 & 4 \\
+      6 & 5 & 2 & 0
+   \end{bmatrix}
+   \label{ex}
+\end{equation}
+
+Using the formula to fill out the $D$ matrix using the definitions given
+\begin{itemize}
+   \item $D[0][0] = || a_0 - b_0 ||_2$
+   \item $D[i][0] = ||a_i - b_0||_2 + D[i-1][0]$
+   \item $D[0][j] = ||a_0 - b_j||_2 + D[0][j-1]$
+\end{itemize}
+
+and interior points
+
+\begin{equation}
+   D[i][j] = ||a_i-b_j||_2 + \text{min}
+   \begin{cases}
+      D[i-1][j] \\
+      D[i][j-1] \\
+      D[i-1][j-1]
+   \end{cases}
+\end{equation}
+
+leaves us with
+
+\begin{equation}
+   D =
+   \begin{bmatrix}
+      0 & 1 & 5 & 11 \\
+      2 & 1 & 3 & 7 \\
+      8 & 6 & 3 & 3
+   \end{bmatrix}
+\end{equation}
+
+Which means that the final alignment cost for this particular case is 3.
+
+\section{Work Cost for Computation}
+
+I am going to start with the general case.
+To do this we can investigate the work done at each loop step and find our total work by summing.
+
+The first loop is over the entirety of both sequences giving us $(m-1)(n-1)*(W+5W)$.
+(Here $[X]W$ will denote the units of work provided in the note for each operation)
+The next loop is over just the length of sequence $A$; $(m-1)*(W+W)$.
+The following loop is $(n-1)*(W+W)$.
+We then get to the final loop with the most complexity, we have $(m-1)(n-1)*(W+W) + \underbrace{2*(m-1)(n-1)*(W)}_{\text{for comparisons}}$.
+Adding this all together gives us a total work of $10(m-1)(n-1) + 2(m-1) + 2(n-1)$.
+
+We can then plug in our example values of $(m-1) = 3$ and $(n-1) = 4$ to find a total work value of 134 work units.
+
+\chapter{Dependencies}
+
+The task structure falls into two main categories.
+Distance calculations can be entirely parallelized, each array index has a completely independent category.
+The first row and the first column cannot be parallelized at all, each entry is dependant on the entry before in either the $i \text{ or } j$ direction.
+Once the boundaries are established the interior can be broken down into diagonal swaths of the matrix with each subsequent diagonal dependant on the last.
+
+\section{Example Task dependency}
+
+For this task we can look at the following dependency graph
+
+\begin{figure}[htbp]
+\centering
+\newcommand{\R}{3}  % number of interior rows
+\newcommand{\C}{4}  % number of interior columns
+\resizebox{0.5\linewidth}{!}{%
+\begin{tikzpicture}[x=1.35cm,y=1.15cm]
+
+% ---- corner, top row (blue), left column (green) ----
+\node[circ,draw=black,fill=white] (m-0-0) at (0,0) {};
+\foreach \ci in {1,...,\C}{
+  \node[circ,draw=bluec!60!black,fill=bluec] (m-0-\ci) at (\ci,0) {};
+}
+\foreach \ri in {1,...,\R}{
+  \node[circ,draw=greenc!60!black,fill=greenc] (m-\ri-0) at (0,-\ri) {};
+}
+
+% ---- interior circles (color cycles along anti-diagonals) ----
+\foreach \ri in {1,...,\R}{
+  \foreach \ci in {1,...,\C}{
+    \pgfmathtruncatemacro{\q}{mod(\ri+\ci-2,3)}
+    \ifcase\q \colorlet{cc}{pinkc}\or \colorlet{cc}{purplec}\or \colorlet{cc}{redc}\fi
+    \node[circ,draw=cc!60!black,fill=cc] (m-\ri-\ci) at (\ci,-\ri) {};
+  }
+}
+
+% ---- arrows: each interior circle points left and up ----
+\foreach \ri in {1,...,\R}{
+  \pgfmathtruncatemacro{\rp}{\ri-1}
+  \foreach \ci in {1,...,\C}{
+    \pgfmathtruncatemacro{\cp}{\ci-1}
+    \pgfmathtruncatemacro{\q}{mod(\ri+\ci-2,3)}
+    \ifcase\q \colorlet{cc}{pinkc}\or \colorlet{cc}{purplec}\or \colorlet{cc}{redc}\fi
+    \draw[arr,color=cc,shorten >=1.5pt,shorten <=1.5pt] (m-\ri-\ci) -- (m-\ri-\cp);
+    \draw[arr,color=cc,shorten >=1.5pt,shorten <=1.5pt] (m-\ri-\ci) -- (m-\rp-\ci);
+  }
+}
+
+% ---- matrix brackets ----
+\draw[line width=1.2pt] (-0.35,0.65) -- (-0.65,0.65)
+  -- (-0.65,{-\R-0.65}) -- (-0.35,{-\R-0.65});
+\draw[line width=1.2pt] ({\C+0.35},0.65) -- ({\C+0.65},0.65)
+  -- ({\C+0.65},{-\R-0.65}) -- ({\C+0.35},{-\R-0.65});
+
+\end{tikzpicture}}
+\caption{A $3\times 4$ array with its boundary row and column.}
+\label{fig:matrix34}
+\end{figure}
+
+We see that the first row and first column are serial tasks with opportunities for parallelization on the interior.
+The first entry (pink) can be executed by $P_0$ while $P_1$ and $P_2$ sit idle.
+Immediately afterwards $P_1 \text{ and } P_2$ can execute the step in purple.
+$P_0$ can then execute one of the red circles, for optimal efficiency one of the processors that executed the purple step should execute it's dependant red step.
+Finally the last pink step can be executed after the red tasks are done.
+
+The Total work was given in an earlier section to be 134.
+The Critical path length is 4, the maximum concurrency is 2 and the average concurrency is 67.
+
+\pagebreak
+
+\section{General Task Flow}
+
+The following two graphs cover a general case (here it is visualized as a square for convenience and aesthetics).
+We see in the matrix that there is a 'wave' like property to the dependency.
+This means for parallelization we can do a coordinate transform into a diagonal space.
+There will be $2N-1$ levels to this where $N$ is the longest dimension of the matrix.
+
+The total work is given by the formula from the earlier section as $10(m-1)(n-1) + 2(m-1) + 2(n-1)$.
+Maximum concurrency is the shortest anti-diagonal of the matrix
+Average concurrency is computed by dividing total work by the maximum concurrency.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.7\linewidth}{!}{%
+\begin{tikzpicture}[x=1.35cm,y=1.15cm]
+
+% ---- corner, top row (blue), left column (green) ----
+\node[circ,draw=black,fill=white] (m-0-0) at (0,0) {};
+\foreach \ci in {1,...,7}{
+  \node[circ,draw=bluec!60!black,fill=bluec] (m-0-\ci) at (\ci,0) {};
+}
+\foreach \ri in {1,...,7}{
+  \node[circ,draw=greenc!60!black,fill=greenc] (m-\ri-0) at (0,-\ri) {};
+}
+
+% ---- interior circles (color cycles along anti-diagonals) ----
+\foreach \ri in {1,...,7}{
+  \foreach \ci in {1,...,7}{
+    \pgfmathtruncatemacro{\q}{mod(\ri+\ci-2,3)}
+    \ifcase\q \colorlet{cc}{pinkc}\or \colorlet{cc}{purplec}\or \colorlet{cc}{redc}\fi
+    \node[circ,draw=cc!60!black,fill=cc] (m-\ri-\ci) at (\ci,-\ri) {};
+  }
+}
+
+% ---- arrows: each interior circle points left and up ----
+\foreach \ri in {1,...,7}{
+  \pgfmathtruncatemacro{\rp}{\ri-1}
+  \foreach \ci in {1,...,7}{
+    \pgfmathtruncatemacro{\cp}{\ci-1}
+    \pgfmathtruncatemacro{\q}{mod(\ri+\ci-2,3)}
+    \ifcase\q \colorlet{cc}{pinkc}\or \colorlet{cc}{purplec}\or \colorlet{cc}{redc}\fi
+    \draw[arr,color=cc,shorten >=1.5pt,shorten <=1.5pt] (m-\ri-\ci) -- (m-\ri-\cp);
+    \draw[arr,color=cc,shorten >=1.5pt,shorten <=1.5pt] (m-\ri-\ci) -- (m-\rp-\ci);
+  }
+}
+
+% ---- matrix brackets ----
+\draw[line width=1.2pt] (-0.35,0.65) -- (-0.65,0.65) -- (-0.65,-7.65) -- (-0.35,-7.65);
+\draw[line width=1.2pt] (7.35,0.65)  -- (7.65,0.65)  -- (7.65,-7.65)  -- (7.35,-7.65);
+
+% ---- brace labelled l under the columns ----
+\draw[decorate,decoration={brace,mirror,amplitude=5pt},bluec,line width=1pt]
+  (0.7,-7.9) -- (7.3,-7.9)
+  node[midway,below=10pt,bluec,font=\large] {$\ell$};
+
+\end{tikzpicture}}
+\caption{The $\ell\times\ell$ array with its boundary row and column.}
+\label{fig:matrix}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=0.95cm]
+
+% ---- diamond of circles ----
+\foreach \k in {1,...,13}{
+  \pgfmathtruncatemacro{\m}{7-abs(7-\k)}
+  \pgfmathtruncatemacro{\cidx}{mod(\k-1,3)}
+  \ifcase\cidx \colorlet{cc}{pinkc}\or \colorlet{cc}{purplec}\or \colorlet{cc}{redc}\fi
+  \foreach \p in {0,...,6}{
+    \ifnum\p<\m
+      \pgfmathtruncatemacro{\di}{ifthenelse(\k<8, \k-1-\p, 6-\p)}
+      \pgfmathtruncatemacro{\dj}{ifthenelse(\k<8, \p, \k-7+\p)}
+      \node[circ,draw=cc!60!black,fill=cc] (d-\k-\p)
+        at ({(\p-(\m-1)/2)*1.45},{-\k}) {};
+      \node[lbl,above=1pt of d-\k-\p] {$(\lab{\di}{\dj})$};
+    \fi
+  }
+}
+
+% ---- right-hand numbers (m in blue, k in green) ----
+\foreach \k in {1,...,13}{
+  \pgfmathtruncatemacro{\m}{7-abs(7-\k)}
+  \node[bluec,font=\large]  at (5.8,-\k) {\m};
+  \node[greenc,font=\large] at (6.6,-\k) {\k};
+}
+% highlighted row k = l
+\draw[tealc,line width=2.5pt] (5.3,-7.4) rectangle (9.2,-6.6);
+\node[greenc,font=\large] at (8.3,-7) {$k=\ell$};
+
+% ---- left-hand arrows and labels (all horizontal) ----
+\draw[greenc,-{Stealth},line width=1pt] (-8.4,-0.5) -- (-8.4,-13.5);
+\node[greenc,font=\large,anchor=east] at (-8.55,-7) {$k = 2\ell-1$};
+
+\draw[bluec,-{Stealth},line width=1pt] (-5.6,-0.5) -- (-5.6,-6.9);
+\node[bluec,font=\large,anchor=east] at (-5.75,-3.7) {$m=k$};
+
+\draw[bluec,-{Stealth},line width=1pt] (-5.6,-7.1) -- (-5.6,-13.5);
+\node[bluec,font=\large,anchor=east] at (-5.75,-10.3) {$m=2\ell-k$};
+
+\end{tikzpicture}}
+\caption{Diamond indexing of the $(2\ell-1)$ rows.}
+\label{fig:diamond}
+\end{figure}
+
+\chapter{OpenMP implementation}
+
+For the first example problem the task flow chart is as follows
+
+\begin{table}
+   \centering
+   \begin{tabular}{c | c c c c}
+      time & 1 & 2 & 3 & 4 \\
+      \hline \\
+      P0 & $i, j$ &          &            & \\
+      P1 &        & $i, j+1$ & $i, j+2$   & \\
+      P2 &        & $i+1, j$ & $i+1, j+1$ & $i+1, j+3$\\
+   \end{tabular}
+   \caption{Task Flow}
+   \label{tskf}
+\end{table}
+
+We see that there are large opportunities for parallelization, and as the program progresses it flows down to a single processor.
+
+Moving on to the actual OpenMP implementation.
+There were two areas to parallelize.
+The first was the calculation of the distances for each value.
+This task can be completely parallelized with an OpenMP directive to collapse the nested for loops.
+
+The parallelization of the interior of the matrix $D$ was slightly more complicated (My failed attempt was left block commented out).
+The coordinate transform is done in the exterior loop with the translation to square matrix entries handled at the top of the outermost loop.
+Once the bounds are established we go down to a smaller loop that handles the expansion and collapse down the diagonal.
+We spawn the threads one time outside the outermost loop as suggested in the homework problem statement.
+This prevents repeated spawning and destruction of threads which saves time.
+We provide the directive for the for loop outside the inner loop to execute each step in parallel.
+
+\section{Results}
+
+The results of parallelization for Test 5 are shown below
+\begin{table}
+   \centering
+   \begin{tabular}{ c | c }
+      \# of threads & Time to complete (ms) \\
+      \hline\hline \\
+      Serial & 20299.481 \\
+      1 & 8972.557975 \\
+      2 & 3988.937478 \\
+      4 & 1858.747327 \\
+      8 & 1030.146462 \\
+      16 & 641.633981 \\
+      32 & 461.158807 \\
+      64 & 431.080134
+   \end{tabular}
+   \caption{Time to Compute with Various Thread Counts}
+   \label{speedup}
+\end{table}
+
+We initially see fairly aggressive scaling.
+As the thread count increases we see diminishing returns with the final step only cutting off 30 ms.
+The increase in efficiency is curious from serial to one thread, I suspect that is purely due to loop construction.
+From the experience I do have utilizing parallel computing I think there is probably a sweet-spot where the overhead from spawning and communicating between threads is overshadowed by the computation done by each core.
+As threads are added the speedup is diminished as more setup and communication needs to take place.
+
+\appendix
+
+\chapter{Serial DTW algorithm}
+   \lstinputlisting[language=C,numbers=none]{dynwarp.c}
+\chapter{Parallelized Algorithm}
+   \lstinputlisting[language=C,numbers=none]{dtw_parallel.c}
+\end{document}
+

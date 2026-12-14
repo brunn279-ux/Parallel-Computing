@@ -1,2 +1,6 @@
 *.swp
 result*
+*.pdf
+*.log
+*.aux
+*.toc

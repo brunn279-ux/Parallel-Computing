@@ -1,0 +1,140 @@
+\documentclass{report}
+\usepackage{setspace}
+\usepackage{graphicx} % Required for inserting images
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{amsmath} 
+\usepackage[toc,page]{appendix}
+\usepackage{adjustbox}
+\usepackage{listings}
+\usepackage{pgfplots}
+\usepackage{makecell}
+\usepackage{csvsimple}
+\usepackage{physics}
+\usepackage{cleveref}
+\usepackage[dvipsnames]{xcolor}
+%\definecolor{deepgray}{rgb}{.3,.3,.3}
+\definecolor{deepblue}{rgb}{0,0,0.5}
+\definecolor{deepred}{rgb}{0.6,0,0}
+\definecolor{deepgreen}{rgb}{0,0.5,0}
+\definecolor{foamC}{rgb}{0,1,1}
+\lstset{frame=tb,
+        numbers=left,
+        basicstyle=\footnotesize\ttfamily,
+        keywordstyle=\color{deepblue}\bfseries\ttfamily,
+        stringstyle=\color{deepred}\ttfamily,
+        commentstyle=\color{deepgreen},%\itshape\ttfamily,
+        morecomment=[l][\color{magenta}]{\#},
+        showstringspaces=false,
+        breaklines=true,
+        emphstyle=\bfseries\ttfamily}
+
+\graphicspath{{Problem2/}}
+
+\usepackage[		% use biblatex for bibliography
+backend=biber,      % use biber or bibtex backend
+style=authoryear,   % choose style
+natbib=true,		% allow natbib commands
+hyperref=true,	    % activate hyperref support
+alldates=year,      % only show year (not month)
+]{biblatex}
+
+\addbibresource{homework1wu.bib}
+
+\title{Parallel Computing Homework 3 Write-up}
+\author{Abbie Brunner}
+
+\onehalfspacing
+
+\begin{document}
+
+\maketitle
+
+\tableofcontents
+
+\chapter{Block Parameter Sweep}
+
+\section{Part One Sweep}
+
+For this test we change the block dimensions for each function.
+We see that \lstinline|function_a| only speeds up with increases in the x dimension.
+\lstinline|function_d| increases in both dimensions but plateaus.
+
+\begin{table}[!ht]
+   \centering
+   \resizebox{\textwidth}{!}{
+   \begin{tabular}{c c}
+       \begin{tabular}{c | c c c c c}
+          $\downarrow y$ $\rightarrow x$ & 2 & 4 & 8 & 16 & 32 \\
+          \hline
+          2 & 83.845 & 44.299 & 23.689 & 15.720 & 11.545\\
+          4 & 79.683 & 40.531 & 21.566 & 14.974 & 10.303\\
+          8 & 77.010 & 38.790 & 21.544 & 12.633 & 8.540 \\
+          16 & 76.366& 39.792 & 20.994 & 15.219 & 9.705 \\
+          32 & 76.590& 39.785 & 21.508 & 12.703 & 10.784
+       \end{tabular}
+       &
+       \begin{tabular}{c | c c c c c}
+          $\downarrow y$ $\rightarrow x$ & 2 & 4 & 8 & 16 & 32 \\
+          \hline
+          2 & 76.368 & 32.496 & 15.319 & 11.405 & 7.145\\
+          4 & 35.947 & 16.040 & 7.408 & 10.596 & 6.380 \\
+          8 & 19.407 & 8.695 & 6.756 & 10.131 & 6.327 \\
+          16 & 11.655 & 7.990 & 6.297 & 9.978 & 6.119 \\
+          32 & 10.390 & 7.445 & 6.366 & 9.904 & 6.293
+       \end{tabular}
+   \end{tabular}
+   }
+   \caption{\lstinline|function_a| and \lstinline|function_d| all times in ms}
+   \label{fcnd}
+\end{table}
+
+\section{Coarsening Sweep}
+
+\begin{table}
+   \centering
+   \begin{tabular}{c | c c c c}
+      $\downarrow y$ $\rightarrow x$ & 1 & 2 & 4 & 8 \\
+      \hline
+      1 & 9.962 & 5.980 & 6.958 & 38.166\\
+      2 & 9.923 & 6.019 & 6.944 & 38.271\\
+      4 & 9.860 & 6.023 & 6.923 & 38.637\\
+      8 & 9.851 & 6.032 & 7.034 & err \footnotemark\\
+   \end{tabular}
+   \caption{\lstinline|function_d| coarsening all times in ms}
+   \label{fcnd}
+\end{table}
+
+\footnotetext{82994 bytes were requested but only 49152 are availible}
+
+\chapter{Performance Ordering}
+
+From testing and the list in the previous part we know the ordering is $d < b < a < c$ in terms of run time.
+This largely makes sense, \lstinline|function_c| is tiled in such a way that it does a lot of diverging within each block.
+\lstinline|function_a| is a very basic convolution with constant memory filters.
+\lstinline|fucntion_d| is the fastest because it uses coarsening.
+This increases the utilization of the hardware because
+
+\chapter{Kernel Comparison Between GPUs}
+
+In this case it seems that \textbf{GPU A} is a T4 while \textbf{GPU B} is the A100.
+I was finding that function a was running slightly faster than reported but the other \lstinline|function_a| were within margin of error.
+The A100 is the faster of the two.
+Looking at the specs for the A100 the memory bandwidth is about 5x faster.
+This means that information can move out of global memory much faster.
+There is also just a larger number of cores allowing more simultaneous computations and larger saturation of threads in a block.
+
+
+\chapter{Short Questions}
+\begin{itemize}
+   \item The theoretical peak intensity is $Np\times 578$ because each output cell needs 289 multiplications and additions with a radius of 8.
+      The minimum read/write needs 4B for each operation for a total of 8 per cell.
+      This then gives us a theoretical maximum of 72.25 flop/byte
+   \item We use a warmup phase because a GPU very quickly goes into an idle state where core clock is significantly lowered.
+   \item The -arch flag is controlling what hardware the compiler is writing instructions for.
+      -O3 optimization takes steps before runtime to make the code faster.
+      This can vary from replacing equivalent variables or running constant arithmetic before the code is run.
+   \item Further speedups could include
+\end{itemize}
+
+\end{document}

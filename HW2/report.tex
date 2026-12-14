@@ -1,0 +1,183 @@
+\documentclass{report}
+\usepackage{setspace}
+\usepackage{graphicx} % Required for inserting images
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{amsmath} 
+\usepackage[toc,page]{appendix}
+\usepackage{adjustbox}
+\usepackage{listings}
+\usepackage{pgfplots}
+\usepackage{makecell}
+\usepackage{csvsimple}
+\usepackage{physics}
+\usepackage{cleveref}
+\usepackage[dvipsnames]{xcolor}
+%\definecolor{deepgray}{rgb}{.3,.3,.3}
+\definecolor{deepblue}{rgb}{0,0,0.5}
+\definecolor{deepred}{rgb}{0.6,0,0}
+\definecolor{deepgreen}{rgb}{0,0.5,0}
+\definecolor{foamC}{rgb}{0,1,1}
+\lstset{frame=tb,
+        numbers=left,
+        basicstyle=\footnotesize\ttfamily,
+        keywordstyle=\color{deepblue}\bfseries\ttfamily,
+        stringstyle=\color{deepred}\ttfamily,
+        commentstyle=\color{deepgreen},%\itshape\ttfamily,
+        morecomment=[l][\color{magenta}]{\#},
+        showstringspaces=false,
+        breaklines=true,
+        emphstyle=\bfseries\ttfamily}
+
+\graphicspath{{Problem2/}}
+
+\usepackage[		% use biblatex for bibliography
+backend=biber,      % use biber or bibtex backend
+style=authoryear,   % choose style
+natbib=true,		% allow natbib commands
+hyperref=true,	    % activate hyperref support
+alldates=year,      % only show year (not month)
+]{biblatex}
+
+\addbibresource{homework1wu.bib}
+
+\title{AEM8420 Homework 1 Write-up}
+\author{Abbie Brunner}
+
+\onehalfspacing
+
+\begin{document}
+
+\maketitle
+
+\chapter{Written Questions}
+
+\section{Why Cannon Works}
+
+\subsection{Tracing a single Process}
+
+\begin{table}[!ht]
+   \centering
+   \begin{tabular}{c c c c}
+      \hline
+      Stage & Block of $A$ Held & Block of $B$ held & Contribution to $C_{1,2}$ \\
+      \hline
+      0 & 8-11, 5-8  & 0:11-9, 4-7    & Multiplication at each entry\\
+      1 & 8-11, 6-9  & 0-1:11-10, 4-7 & final Contribution will be the\\
+      2 & 8-11, 7-10 & 0-2:11, 4-7    & multiplication of each submatrix\\
+      \hline
+   \end{tabular}
+   \caption{Tracing the operations on $P_{1,2}$}
+   \label{proctrace}
+\end{table}
+
+\subsection{General Computation for C Matrix}
+
+For a general $q\times q$ grid with square matrices each process has $n/q\times n/q$ grid at each timestep.
+Those grids for any processor are composed of the shifted members of each block.
+Those at the boundary need to be exchanged with the rest being shifted internally
+
+If the grid isn't quite divisible by the number of processors the first $n\%q$ processes are given an extra dimension.
+
+\section{Rectangular Blocks}
+
+\subsection{Given Example}
+
+Here we are given $A \text{ is } 12\times18$ and $B is \text{ is } 18\times24$.
+This case is fairly straightforward where each process is given $12/3\times 18/3$ and $18/3\times 24/3$.
+In this case we don't need any padding because each process is given an equal size block.
+
+\subsection{General Rule}
+
+For rectangular blocks that have divisible dimensions the general rule is to hand over $n/q\times k/q$ and $k/q\times m/q$ sized blocks.
+The padding is again unnecessary because each block is the same size.
+
+\section{Block Padding}
+
+\subsection{Padding example}
+
+In this given case $A \text{ is } 11\times13$ and $B is \text{ is } 13\times17$.
+To make this work with the given number of processors (nine) we need to make each dimension divisible by $q$ where $q=\sqrt{P}$.
+Thus for $A$ we add 1 row and 2 columns.
+$B$ gets 2 rows and 1 column.
+
+\subsection{Determine sizing of Blocks for $A, b, \text{ and }, C$}
+
+
+
+\subsection{Designing Padding}
+
+The padding for each matrix must be added so each of the dimensions $n, m, k\%q = 0$.
+Padding doesn't affect any of the final results because any real values in either matrix get multiplied by zero.
+
+
+\section{Performance and Scaling}
+
+We are given that each communication costs $t_s+t_wb^2$ and each each computation is $t_cb^3$.
+Thus each stage can be found using
+
+\begin{equation}
+   t_c\qty[\frac{N}{\sqrt{p}}]^3 + 2\qty(t_s+t_w\frac{N^2}{p})
+   \label{stgcost}
+\end{equation}
+
+For the entire parallel program we need to compute this for every stage giving a final equation of
+
+\begin{equation}
+   T_p(N, p) = \sqrt{p}\qty[t_c\qty[\frac{N}{\sqrt{p}}]^3 + 2\qty(t_s+t_w\frac{N^2}{p})]
+   \label{parcost}
+\end{equation}
+
+We notate the efficiency with
+
+\begin{equation}
+   E = \frac{T_s}{pT_p}
+   \label{eff}
+\end{equation}
+
+We can study the efficiency as a function of $N\text{ and }p$
+
+\begin{figure}
+   \centering
+   \begin{subfigure}{0.45\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{eff_N2.pdf}
+   \end{subfigure}
+   \hfill
+   \begin{subfigure}{0.45\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{eff_N32.pdf}
+   \end{subfigure}
+   \begin{subfigure}{0.45\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{eff_N512.pdf}
+   \end{subfigure}
+   \hfill
+   \begin{subfigure}{0.45\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{eff_N2048.pdf}
+   \end{subfigure}
+   \caption{Efficiency at different grid sizes}
+   \label{eff}
+\end{figure}
+
+We see that for small grid sizes there is no speedup and in fact at times a huge slow down when adding processors.
+This generally makes sense because any grid smaller than the processors invokes padding and passing of empty values.
+
+\section{Analyzing the Code}
+
+Just as a note larger code blocks are going to be omitted in the main text, but it's all labeled in the appendix.
+
+The largest addition is lines 11-13.
+\lstinputlisting[language=C, firstline=11, lastline=13]{variable_cannon.c}
+We go from the static block passing to a dynamic block passing that accounts for general grid sizes on a square process mesh.
+
+In the actual matrix multiplication function on starting on line 76 takes in these padded block sizes and executes the matrix multiply.
+The lv2 and lv3 indices are flipped because it is a more cache-friendly indexing of the B matrix which leads to some healthy speedups.
+
+\appendix
+
+\chapter{Adapted Cannon Code}
+   \lstinputlisting[language=C]{variable_cannon.c}
+
+\end{document}
