@@ -14,10 +14,18 @@ static const int Heads = 12;
 static const int HeadWidth = Width / Heads;
 static const int Hidden = 3072;
 static const int Threads = 256;
+
 static const int BLOCKSIZE=32;
 
+static const int BM = 64;
+static const int BN = 64;
+static const int BK = 16;
+static const int TM = 4;
+static const int TN = 4;
+static const int Pad = 4;
+
 int blocks(int count) {
-    return (count + Threads - 1) / Threads; 
+    return (count + Threads - 1) / Threads;
 }
 
 // The supplied linear weights are [out_features, in_features].
@@ -60,14 +68,83 @@ __global__ void linear_smem_kernel(const float* x, const float* weight, const fl
 
       __syncthreads();
 
-      for (int lv2 = 0; lv1 < BLOCKSIZE; lv2++){
+      for (int lv2 = 0; lv2 < BLOCKSIZE; lv2++){
          sum+=Xs[ty][lv2] * Ws[tx][lv2];
       }
 
-      __synchthreads();
+      __syncthreads();
    }
    if(row<rows && out < out_features){
       y[row*out_features+out] = sum + bias[out];
+   }
+}
+
+__global__ void __launch_bounds__(256)
+linear_vec_kernel(const float* __restrict__ x, const float* __restrict__ weight,
+                                                       const float* __restrict__ bias, float* __restrict__ y,
+                                                       int rows, int in_features, int out_features){
+   __shared__ __align__(16) float Xs[BK][BM+Pad];
+   __shared__ __align__(16) float Ws[BK][BN+Pad];
+
+   int tx = threadIdx.x, ty = threadIdx.y;
+   int t = ty*blockDim.x + tx;
+   int row0 = blockIdx.y*BM;
+   int out0 = blockIdx.x*BN;
+
+   int lr = t/4;
+   int lc = (t % 4) * 4;
+
+   float acc[TM][TN] = {};
+
+   for (int lv1 = 0; lv1 < in_features; lv1 += BK){
+      float4 xv = make_float4(0.f, 0.f, 0.f, 0.f);
+      float4 wv = make_float4(0.f, 0.f, 0.f, 0.f);
+      if(row0 + lr < rows && lv1 + lc < in_features){
+         xv = *reinterpret_cast<const float4*>(&x[(row0 + lr) * in_features + lv1 + lc]);
+      }
+      if (out0 + lr < out_features && lv1 + lc < in_features){
+         wv = *reinterpret_cast<const float4*>(&weight[(out0+lr) * in_features + lv1 +lc]);
+      }
+
+      Xs[lc+0][lr] = xv.x; Xs[lc + 1][lr] = xv.y;
+      Xs[lc+2][lr] = xv.z; Xs[lc + 3][lr] = xv.w;
+      Ws[lc+0][lr] = wv.x; Ws[lc + 1][lr] = wv.y;
+      Ws[lc+2][lr] = wv.z; Ws[lc + 3][lr] = wv.w;
+
+      __syncthreads();
+
+      #pragma unroll
+      for (int lv2 = 0; lv2 < BK; ++lv2){
+         float4 a = *reinterpret_cast<const float4*>(&Xs[lv2][ty*TM]);
+         float4 b = *reinterpret_cast<const float4*>(&Ws[lv2][tx*TN]);
+
+         float av[TM] = {a.x, a.y, a.z, a.w};
+         float bv[TN] = {b.x, b.y, b.z, b.w};
+         #pragma unroll
+         for (int lv3 = 0; lv3 < TM; ++lv3){
+            #pragma unroll
+            for (int lv4 = 0; lv4 < TN; ++lv4){
+               acc[lv3][lv4] += av[lv3]*bv[lv4];
+            }
+         }
+
+
+      }
+      __syncthreads();
+   }
+
+   int out = out0+tx*TN;
+   if (out< out_features){
+      float4 b = *reinterpret_cast<const float4*>(&bias[out]);
+      #pragma unroll
+      for(int lv3 = 0; lv3 < TM; ++lv3){
+         int row = row0+ty*TM+lv3;
+         if (row < rows){
+            float4 r = make_float4(acc[lv3][0]+b.x, acc[lv3][1]+b.y,
+                                  acc[lv3][2] + b.z, acc[lv3][3]+b.w);
+            *reinterpret_cast<float4*>(&y[row*out_features+out]) = r;
+         }
+      }
    }
 }
 
@@ -179,12 +256,18 @@ Tensor linear(const Tensor& x, const Weights& w, const char* weight_name,
     const Tensor& weight = parameter(w, weight_name, {out_features, in_features}, x);
     const Tensor& bias = parameter(w, bias_name, {out_features}, x);
     Tensor y = at::empty({x.size(0), x.size(1), out_features}, x.options());
-    dim3 threads(BLOCKSIZE, BLOCKSIZE);
-    dim3 grid((out_features+BLOCKSIZE-1)/BLOCKSIZE, (rows+BLOCKSIZE-1)/BLOCKSIZE);
-    linear_smem_kernel<<<grid, threads, 0, stream>>>(
-                                                     x.data_ptr<float>(), weight.data_ptr<float>(), bias.data_ptr<float>(),
-                                                     y.data_ptr<float>(), rows, in_features, out_features
-                                                     );
+    TORCH_CHECK(in_features % 4 == 0 && out_features % 4 == 0,
+               "float4 path needs feature sizes divisible by 4");
+    TORCH_CHECK(reinterpret_cast<uintptr_t>(x.data_ptr()) % 16 == 0 &&
+                reinterpret_cast<uintptr_t>(weight.data_ptr()) % 16 == 0 &&
+                reinterpret_cast<uintptr_t>(bias.data_ptr()) % 16 == 0 &&
+                reinterpret_cast<uintptr_t>(y.data_ptr()) % 16 == 0,
+                "float4 path needs 16-byte aligned tensors");
+    dim3 threads(BN / TN, BM / TM);
+    dim3 grid((out_features + BN - 1) / BN, (rows + BM - 1) / BM);
+    linear_vec_kernel<<<grid, threads, 0, stream>>>(
+        x.data_ptr<float>(), weight.data_ptr<float>(), bias.data_ptr<float>(),
+        y.data_ptr<float>(), rows, in_features, out_features);
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return y;
 }
