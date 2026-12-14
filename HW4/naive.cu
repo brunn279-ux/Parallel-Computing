@@ -15,8 +15,8 @@ static const int HeadWidth = Width / Heads;
 static const int Hidden = 3072;
 static const int Threads = 256;
 
-int blocks(int count) { 
-    return (count + Threads - 1) / Threads; 
+int blocks(int count) {
+    return (count + Threads - 1) / Threads;
 }
 
 // The supplied linear weights are [out_features, in_features].
